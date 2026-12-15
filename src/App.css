@@ -45,3 +45,13 @@
   opacity: 0.5;
   cursor: not-allowed;
 }
+
+.container input {
+  width: 100%;
+  max-width: 400px;
+  padding: 12px;
+  margin-bottom: 20px;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  font-size: 16px;
+}
