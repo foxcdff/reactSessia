@@ -1,5 +1,6 @@
 import { createSlice } from '@reduxjs/toolkit'
 import type { PayloadAction } from '@reduxjs/toolkit'
+import type { Product } from '../products/productsApi'
 
 interface FavoritesState {
   items: Product[]

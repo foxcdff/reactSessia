@@ -1,14 +1,24 @@
-
 import { useEffect, useState } from 'react'
-import { Link, Routes, Route, useSearchParams } from 'react-router-dom'
+import type { ReactNode } from 'react'
+import {
+  Link,
+  Navigate,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+  useSearchParams,
+} from 'react-router-dom'
 import { useDispatch, useSelector } from 'react-redux'
 
 import {
-  useGetProductsQuery,
   useGetCategoriesQuery,
+  useGetProductsQuery,
 } from './features/products/productsApi'
+import { authApi, useGetMeQuery } from './features/auth/authApi'
+import { logout, setUser } from './features/auth/authSlice'
 
-import type { RootState, AppDispatch } from './app/store'
+import type { AppDispatch, RootState } from './app/store'
 import {
   addFavorite,
   removeFavorite,
@@ -17,7 +27,108 @@ import {
 import ProductPage from './pages/ProductPage'
 import NotFoundPage from './pages/NotFoundPage'
 import FavoritesPage from './pages/FavoritesPage'
+import LoginPage from './pages/LoginPage'
+import CreateProductPage from './pages/CreateProductPage'
 import './App.css'
+
+function Header() {
+  const dispatch = useDispatch<AppDispatch>()
+  const navigate = useNavigate()
+
+  const favorites = useSelector((state: RootState) => state.favorites.items)
+  const { accessToken, user } = useSelector((state: RootState) => state.auth)
+
+  const { data: meData, isError: isMeError, error: meError } = useGetMeQuery(
+    undefined,
+    {
+      skip: !accessToken,
+    }
+  )
+
+  useEffect(() => {
+    if (meData) {
+      dispatch(setUser(meData))
+    }
+  }, [meData, dispatch])
+
+  useEffect(() => {
+    if (
+      isMeError &&
+      typeof meError === 'object' &&
+      meError !== null &&
+      'status' in meError &&
+      meError.status === 401
+    ) {
+      dispatch(logout())
+      dispatch(authApi.util.resetApiState())
+    }
+  }, [isMeError, meError, dispatch])
+
+  const currentUser = meData || user
+
+  const handleLogout = () => {
+    dispatch(logout())
+    dispatch(authApi.util.resetApiState())
+    navigate('/')
+  }
+
+  return (
+    <header className="header">
+      <div className="header-inner">
+        <nav className="header-nav">
+          <Link to="/" className="header-brand">
+            Магазин
+          </Link>
+          <Link to="/favorites">Избранное ({favorites.length})</Link>
+          <Link to="/products/new">Добавить товар</Link>
+        </nav>
+
+        <div className="header-auth">
+          {accessToken ? (
+            <>
+              <div className="user-info">
+                {currentUser?.image && (
+                  <img
+                    className="user-avatar"
+                    src={currentUser.image}
+                    alt={currentUser.username}
+                  />
+                )}
+                <span>
+                  {currentUser
+                    ? `${currentUser.firstName} ${currentUser.lastName}`
+                    : 'Профиль'}
+                </span>
+              </div>
+              <button
+                type="button"
+                className="logout-button"
+                onClick={handleLogout}
+              >
+                Выйти
+              </button>
+            </>
+          ) : (
+            <Link to="/login" className="login-link">
+              Войти
+            </Link>
+          )}
+        </div>
+      </div>
+    </header>
+  )
+}
+
+function ProtectedRoute({ children }: { children: ReactNode }) {
+  const accessToken = useSelector((state: RootState) => state.auth.accessToken)
+  const location = useLocation()
+
+  if (!accessToken) {
+    return <Navigate to="/login" state={{ from: location }} replace />
+  }
+
+  return <>{children}</>
+}
 
 function HomePage() {
   const [searchParams, setSearchParams] = useSearchParams()
@@ -25,6 +136,9 @@ function HomePage() {
   const dispatch = useDispatch<AppDispatch>()
   const favorites = useSelector(
     (state: RootState) => state.favorites.items
+  )
+  const createdProducts = useSelector(
+    (state: RootState) => state.createdProducts.items
   )
 
   const page = Math.max(1, Number(searchParams.get('page')) || 1)
@@ -36,27 +150,66 @@ function HomePage() {
   const limit = 12
   const skip = (page - 1) * limit
 
-  const { data: categories } = useGetCategoriesQuery()
+  const matchingCreatedProducts = createdProducts.filter((product) => {
+    const matchesCategory =
+      !category || product.category.toLowerCase() === category.toLowerCase()
+    const normalizedQuery = query.toLowerCase()
+    const matchesQuery =
+      !query ||
+      product.title.toLowerCase().includes(normalizedQuery) ||
+      product.category.toLowerCase().includes(normalizedQuery) ||
+      product.description.toLowerCase().includes(normalizedQuery)
 
-  const { data, isLoading, isError } = useGetProductsQuery({
-    limit: category ? 0 : limit,
-    skip: category ? 0 : skip,
-    q: category ? undefined : query,
-    category,
+    return matchesCategory && matchesQuery
   })
 
-  const filteredProducts = data?.products.filter((product) =>
-    product.title.toLowerCase().includes(query.toLowerCase()) ||
-    product.category.toLowerCase().includes(query.toLowerCase())
-  ) || []
+  const createdOnPage = category
+    ? []
+    : matchingCreatedProducts.slice(skip, skip + limit)
+  const apiLimit = category
+    ? 0
+    : page === 1 && createdOnPage.length < limit
+      ? limit
+      : limit - createdOnPage.length
+  const apiSkip = category
+    ? 0
+    : Math.max(0, skip - matchingCreatedProducts.length)
+
+  const { data: categories } = useGetCategoriesQuery()
+
+  const { data, isLoading, isError } = useGetProductsQuery(
+    {
+      limit: apiLimit,
+      skip: apiSkip,
+      q: category ? undefined : query,
+      category,
+    },
+    {
+      skip: !category && apiLimit === 0,
+    }
+  )
+
+  const filteredProducts =
+    data?.products.filter(
+      (product) =>
+        product.title.toLowerCase().includes(query.toLowerCase()) ||
+        product.category.toLowerCase().includes(query.toLowerCase())
+    ) || []
+
+  const allCategoryProducts = [
+    ...matchingCreatedProducts,
+    ...filteredProducts,
+  ]
 
   const displayedProducts = category
-    ? filteredProducts.slice(skip, skip + limit)
-    : data?.products || []
+    ? allCategoryProducts.slice(skip, skip + limit)
+    : [...createdOnPage, ...(data?.products || [])].slice(0, limit)
 
-  const totalPages = Math.ceil(
-    (category ? filteredProducts.length : data?.total || 0) / limit
-  )
+  const totalItems = category
+    ? allCategoryProducts.length
+    : matchingCreatedProducts.length + (data?.total || 0)
+
+  const totalPages = Math.ceil(totalItems / limit)
 
   useEffect(() => {
     setSearchValue(query)
@@ -102,10 +255,8 @@ function HomePage() {
     setSearchParams(params)
   }
 
-  const toggleFavorite = (product: typeof displayedProducts[number]) => {
-    const isFavorite = favorites.some(
-      (item) => item.id === product.id
-    )
+  const toggleFavorite = (product: (typeof displayedProducts)[number]) => {
+    const isFavorite = favorites.some((item) => item.id === product.id)
 
     if (isFavorite) {
       dispatch(removeFavorite(product.id))
@@ -114,16 +265,25 @@ function HomePage() {
     }
   }
 
-  if (isLoading) return <h2>Загрузка товаров...</h2>
-  if (isError) return <h2>Ошибка загрузки</h2>
+  if (isLoading) {
+    return (
+      <div className="container">
+        <h2>Загрузка товаров...</h2>
+      </div>
+    )
+  }
+
+  if (isError) {
+    return (
+      <div className="container">
+        <h2>Ошибка загрузки</h2>
+      </div>
+    )
+  }
 
   return (
     <div className="container">
-      <h1>Магазин</h1>
-
-      <Link to="/favorites">
-        Избранное ({favorites.length})
-      </Link>
+      <h1>Каталог товаров</h1>
 
       <input
         type="text"
@@ -147,9 +307,7 @@ function HomePage() {
 
       <div className="products">
         {displayedProducts.map((product) => {
-          const isFavorite = favorites.some(
-            (item) => item.id === product.id
-          )
+          const isFavorite = favorites.some((item) => item.id === product.id)
 
           return (
             <div className="product" key={product.id}>
@@ -163,17 +321,13 @@ function HomePage() {
                 {isFavorite ? 'Убрать из избранного' : 'В избранное'}
               </button>
 
-              <Link to={`/products/${product.id}`}>
-                Подробнее
-              </Link>
+              <Link to={`/products/${product.id}`}>Подробнее</Link>
             </div>
           )
         })}
       </div>
 
-      {displayedProducts.length === 0 && (
-        <h2>Ничего не найдено</h2>
-      )}
+      {displayedProducts.length === 0 && <h2>Ничего не найдено</h2>}
 
       {totalPages > 0 && (
         <div className="pagination">
@@ -202,12 +356,24 @@ function HomePage() {
 
 function App() {
   return (
-    <Routes>
-      <Route path="/" element={<HomePage />} />
-      <Route path="/products/:id" element={<ProductPage />} />
-      <Route path="/favorites" element={<FavoritesPage />} />
-      <Route path="*" element={<NotFoundPage />} />
-    </Routes>
+    <>
+      <Header />
+      <Routes>
+        <Route path="/" element={<HomePage />} />
+        <Route path="/login" element={<LoginPage />} />
+        <Route
+          path="/products/new"
+          element={
+            <ProtectedRoute>
+              <CreateProductPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route path="/products/:id" element={<ProductPage />} />
+        <Route path="/favorites" element={<FavoritesPage />} />
+        <Route path="*" element={<NotFoundPage />} />
+      </Routes>
+    </>
   )
 }
 

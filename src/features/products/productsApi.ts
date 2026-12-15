@@ -34,6 +34,28 @@ interface ProductCategory {
   url: string
 }
 
+export interface CreateProductRequest {
+  title: string
+  description: string
+  price: number
+  category: string
+  brand: string
+  thumbnail: string
+}
+
+export interface CreateProductResponse {
+  id: number
+  title: string
+  description?: string
+  price?: number
+  category?: string
+  brand?: string
+  thumbnail?: string
+  rating?: number
+  stock?: number
+  images?: string[]
+}
+
 export const productsApi = createApi({
   reducerPath: 'productsApi',
   baseQuery: fetchBaseQuery({ baseUrl: 'https://dummyjson.com' }),
@@ -59,6 +81,14 @@ export const productsApi = createApi({
     getCategories: builder.query<ProductCategory[], void>({
       query: () => '/products/categories',
     }),
+
+    addProduct: builder.mutation<CreateProductResponse, CreateProductRequest>({
+      query: (body) => ({
+        url: '/products/add',
+        method: 'POST',
+        body,
+      }),
+    }),
   }),
 })
 
@@ -66,4 +96,5 @@ export const {
   useGetProductsQuery,
   useGetProductQuery,
   useGetCategoriesQuery,
+  useAddProductMutation,
 } = productsApi
