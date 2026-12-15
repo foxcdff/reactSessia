@@ -21,23 +21,49 @@ interface ProductsResponse {
   limit: number
 }
 
+interface ProductsQuery {
+  limit: number
+  skip: number
+  q?: string
+  category?: string
+}
+
+interface ProductCategory {
+  slug: string
+  name: string
+  url: string
+}
+
 export const productsApi = createApi({
   reducerPath: 'productsApi',
   baseQuery: fetchBaseQuery({ baseUrl: 'https://dummyjson.com' }),
   endpoints: (builder) => ({
+    getProducts: builder.query<ProductsResponse, ProductsQuery>({
+      query: ({ limit, skip, q, category }) => {
+        if (category) {
+          return `/products/category/${encodeURIComponent(category)}?limit=${limit}&skip=${skip}`
+        }
 
-    getProducts: builder.query<ProductsResponse, { limit: number; skip: number; q?: string }>({
-      query: ({ limit, skip, q }) =>
-        q
-          ? `/products/search?q=${encodeURIComponent(q)}&limit=${limit}&skip=${skip}`
-          : `/products?limit=${limit}&skip=${skip}`,
+        if (q) {
+          return `/products/search?q=${encodeURIComponent(q)}&limit=${limit}&skip=${skip}`
+        }
+
+        return `/products?limit=${limit}&skip=${skip}`
+      },
     }),
-
 
     getProduct: builder.query<Product, number>({
       query: (id) => `/products/${id}`,
     }),
+
+    getCategories: builder.query<ProductCategory[], void>({
+      query: () => '/products/categories',
+    }),
   }),
 })
 
-export const { useGetProductsQuery, useGetProductQuery } = productsApi
+export const {
+  useGetProductsQuery,
+  useGetProductQuery,
+  useGetCategoriesQuery,
+} = productsApi
