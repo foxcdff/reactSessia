@@ -9,6 +9,9 @@ export interface Product {
   rating: number
   category: string
   thumbnail: string
+  brand: string
+  stock: number
+  images: string[]
 }
 
 interface ProductsResponse {
@@ -25,7 +28,11 @@ export const productsApi = createApi({
     getProducts: builder.query<ProductsResponse, void>({
       query: () => '/products',
     }),
+
+    getProduct: builder.query<Product, number>({
+      query: (id) => `/products/${id}`,
+    }),
   }),
 })
 
-export const { useGetProductsQuery } = productsApi
+export const { useGetProductsQuery, useGetProductQuery } = productsApi
